@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Download, Save } from 'lucide-react';
+import { Save } from 'lucide-react';
 import { BrandIcon } from './components/BrandIcon';
 import { EditorCanvas } from './components/EditorCanvas';
 import { Sidebar } from './components/Sidebar';
@@ -17,8 +17,8 @@ import {
 import {
   applyTextTransform,
   countMetrics,
-  downloadTxtFile,
   ensureTxtExtension,
+  exportTxtFile,
   findAllMatches,
   normalizeLineEndings,
   STARTER_DOCUMENT_CONTENT,
@@ -35,7 +35,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   showLineNumbers: true,
   wordWrap: true,
   lineEnding: 'LF',
-  theme: 'light',
+  theme: 'dark',
   tabSize: 2,
 };
 
@@ -423,7 +423,7 @@ export default function App() {
     fileInputRef.current?.click();
   }, [showToast]);
 
-  const handleSaveOrDownload = useCallback(async () => {
+  const handleQuickSave = useCallback(async () => {
     if (!activeDoc) return;
     const handle = fileHandlesRef.current[activeDoc.id];
     if (handle) {
@@ -439,11 +439,76 @@ export default function App() {
         showToast(`${activeDoc.name} salvo no disco`);
         return;
       } catch {
-        // Fallback to browser download if permission expired
+        // Fallback to saving in app storage
       }
     }
-    downloadTxtFile(activeDoc.name, activeDoc.content, settings.lineEnding);
-    showToast(`${activeDoc.name} baixado`);
+
+    const now = Date.now();
+    setDocuments((prev) =>
+      prev.map((d) => (d.id === activeDoc.id ? { ...d, updatedAt: now } : d))
+    );
+    setLastSavedAt(now);
+    showToast(`${activeDoc.name} salvo`);
+  }, [activeDoc, settings.lineEnding, showToast]);
+
+  const handleSaveFileAs = useCallback(async () => {
+    if (!activeDoc) return;
+    const safeName = ensureTxtExtension(activeDoc.name);
+    const savePicker = (
+      window as unknown as {
+        showSaveFilePicker?: (opts?: unknown) => Promise<FileSystemFileHandleLike>;
+      }
+    ).showSaveFilePicker;
+
+    if (savePicker) {
+      try {
+        const handle = await savePicker({
+          suggestedName: safeName,
+          types: [
+            {
+              description: 'Arquivo de texto (.txt)',
+              accept: { 'text/plain': ['.txt'] },
+            },
+          ],
+        });
+        const writable = await handle.createWritable();
+        const normalized = normalizeLineEndings(
+          activeDoc.content,
+          settings.lineEnding
+        );
+        await writable.write(normalized);
+        await writable.close();
+
+        fileHandlesRef.current[activeDoc.id] = handle;
+        const chosenName = ensureTxtExtension(handle.name || safeName);
+        const now = Date.now();
+        setDocuments((prev) =>
+          prev.map((d) =>
+            d.id === activeDoc.id
+              ? { ...d, name: chosenName, updatedAt: now, hasDiskHandle: true }
+              : d
+          )
+        );
+        setLastSavedAt(now);
+        showToast(`${chosenName} salvo no dispositivo`);
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+        // Fall through to browser download / share when restricted
+      }
+    }
+
+    const result = await exportTxtFile(
+      safeName,
+      activeDoc.content,
+      settings.lineEnding
+    );
+    setLastSavedAt(Date.now());
+    showToast(
+      result === 'shared'
+        ? `${safeName} pronto para salvar`
+        : `${safeName} salvo na pasta de downloads`
+    );
   }, [activeDoc, settings.lineEnding, showToast]);
 
   // Find & Replace computations
@@ -544,7 +609,11 @@ export default function App() {
 
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void handleSaveOrDownload();
+        if (e.shiftKey) {
+          void handleSaveFileAs();
+        } else {
+          void handleQuickSave();
+        }
         return;
       }
 
@@ -608,7 +677,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSaveOrDownload, handleUndo, handleRedo, isFocusMode, findOpen]);
+  }, [handleQuickSave, handleSaveFileAs, handleUndo, handleRedo, isFocusMode, findOpen]);
 
   const metrics = useMemo(
     () => countMetrics(activeDoc?.content ?? ''),
@@ -684,7 +753,14 @@ export default function App() {
               onClick={() => void handleOpenFileClick()}
               className="py-1 transition-colors hover:text-zinc-950 hover:underline hover:underline-offset-4 dark:hover:text-white whitespace-nowrap shrink-0"
             >
-              Abrir
+              Abrir arquivo
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSaveFileAs()}
+              className="py-1 transition-colors hover:text-zinc-950 hover:underline hover:underline-offset-4 dark:hover:text-white whitespace-nowrap shrink-0"
+            >
+              Salvar arquivo
             </button>
             <button
               type="button"
@@ -698,33 +774,18 @@ export default function App() {
             >
               Localizar
             </button>
-            <button
-              type="button"
-              onClick={() => setIsFocusMode(true)}
-              className="hidden py-1 transition-colors hover:text-zinc-950 hover:underline hover:underline-offset-4 dark:hover:text-white sm:inline-block whitespace-nowrap shrink-0"
-            >
-              Modo Foco
-            </button>
           </nav>
 
           {/* Zone 3: 1 primary CTA */}
           <div className="shrink-0">
             <button
               type="button"
-              onClick={() => void handleSaveOrDownload()}
+              onClick={() => void handleQuickSave()}
+              title="Salvar alterações (Ctrl+S)"
               className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 whitespace-nowrap shrink-0 dark:bg-rose-600 dark:hover:bg-rose-500"
             >
-              {activeDoc.hasDiskHandle ? (
-                <>
-                  <Save className="h-3.5 w-3.5" />
-                  <span>Salvar .txt</span>
-                </>
-              ) : (
-                <>
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Baixar .txt</span>
-                </>
-              )}
+              <Save className="h-3.5 w-3.5" />
+              <span>Salvar</span>
             </button>
           </div>
         </header>
@@ -775,6 +836,7 @@ export default function App() {
           onUpdateSettings={(partial) =>
             setSettings((prev) => ({ ...prev, ...partial }))
           }
+          onEnterFocusMode={() => setIsFocusMode(true)}
           onExitFocusMode={() => setIsFocusMode(false)}
           onDropFiles={(files) => void openFilesFromList(files)}
           textareaRef={textareaRef}

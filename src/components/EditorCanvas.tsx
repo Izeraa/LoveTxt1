@@ -9,6 +9,7 @@ import React, {
 import {
   Check,
   ListOrdered,
+  Maximize2,
   Minimize2,
   Moon,
   Redo2,
@@ -68,6 +69,7 @@ interface EditorCanvasProps {
     selectionEnd: number
   ) => { newStart: number; newEnd: number };
   onUpdateSettings: (partial: Partial<EditorSettings>) => void;
+  onEnterFocusMode: () => void;
   onExitFocusMode: () => void;
   onDropFiles: (files: FileList) => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -107,6 +109,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   onRedo,
   onTransform,
   onUpdateSettings,
+  onEnterFocusMode,
   onExitFocusMode,
   onDropFiles,
   textareaRef,
@@ -520,6 +523,16 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
               ) : (
                 <Sun className="h-3.5 w-3.5" />
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onEnterFocusMode}
+              title="Entrar no modo foco"
+              aria-label="Entrar no modo foco"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>

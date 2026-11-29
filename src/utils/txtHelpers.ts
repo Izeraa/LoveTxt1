@@ -175,6 +175,41 @@ export function downloadTxtFile(
   URL.revokeObjectURL(url);
 }
 
+export async function exportTxtFile(
+  filename: string,
+  content: string,
+  lineEnding: LineEnding
+): Promise<'shared' | 'downloaded'> {
+  const safeName = ensureTxtExtension(filename);
+  const normalized = normalizeLineEndings(content, lineEnding);
+  const isNative = Boolean(
+    (
+      window as unknown as {
+        Capacitor?: { isNativePlatform?: () => boolean };
+      }
+    ).Capacitor?.isNativePlatform?.()
+  );
+
+  if (isNative && typeof navigator !== 'undefined' && 'share' in navigator) {
+    try {
+      const file = new File([normalized], safeName, {
+        type: 'text/plain;charset=utf-8',
+      });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: safeName });
+        return 'shared';
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        return 'shared';
+      }
+    }
+  }
+
+  downloadTxtFile(safeName, content, lineEnding);
+  return 'downloaded';
+}
+
 export function formatRelativeTime(timestamp: number): string {
   const diffSeconds = Math.floor((Date.now() - timestamp) / 1000);
   if (diffSeconds < 10) return 'agora';
